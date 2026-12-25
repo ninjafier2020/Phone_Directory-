@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>اتصل بصوتك</title>
+<style>
+:root{--bg:#eef4f3;--card:#fff;--ink:#12302e;--main:#0b6e66;--call:#1f9d55;--del:#b3362c;--line:#cfdedb;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1c1b;--card:#172a28;--ink:#e6f2f0;--main:#2bb3a6;--call:#2fbf6d;--del:#ff7b6e;--line:#2b4542;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}
+body{font-family:Cairo,Tahoma,sans-serif;background:var(--bg);color:var(--ink);padding:16px 16px 150px;max-width:520px;margin:auto}
+h1{font-size:1.5rem;margin-bottom:12px}
+input,button{font:inherit;border-radius:12px;border:1px solid var(--line);padding:11px}
+input{width:100%;background:var(--card);color:var(--ink);margin-bottom:8px}
+button{cursor:pointer;background:var(--card);color:var(--ink)}
+.save{width:100%;background:var(--main);border:0;color:#fff;font-weight:700}
+ul{list-style:none;padding:0;margin-top:18px}
+li{display:flex;align-items:center;gap:8px;background:var(--card);padding:10px;border-bottom:1px solid var(--line)}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}
+small{display:block;direction:ltr;text-align:right;opacity:.75}
+.go{background:var(--call);color:#fff;border:0}
+.rm{color:var(--del)}
+footer{position:fixed;bottom:0;right:0;left:0;text-align:center;padding:10px;background:var(--bg);border-top:1px solid var(--line)}
+#mic{width:76px;height:76px;border-radius:50%;background:var(--main);border:0;font-size:2rem}
+#mic.on{background:var(--del)}
+#msg{margin-top:6px;min-height:1.5em}
+</style>
+</head>
+<body>
+<h1>أرقامي المهمة</h1>
+<input id="name" placeholder="الاسم (مثلاً: ماما)">
+<input id="num" type="tel" placeholder="رقم التليفون">
+<button class="save" id="save">حفظ الرقم</button>
+<ul id="list"></ul>
+<footer>
+  <button id="mic" aria-label="تكلم">🎤</button>
+  <div id="msg" role="status">اضغط وقول: اتصل بماما</div>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+const native = window.AndroidApp;   // موجود فقط داخل تطبيق الأندرويد
+let contacts = [];
+try { contacts = JSON.parse(localStorage.getItem('contacts')) || []; } catch(e) {}
+
+function store(){ try{ localStorage.setItem('contacts', JSON.stringify(contacts)); }catch(e){ say('تعذر الحفظ'); } }
+function say(t){ $('msg').textContent = t; }
+function call(c){
+  say('جاري الاتصال بـ ' + c.name);
+  if (native) native.call(c.num); else location.href = 'tel:' + c.num;
+}
+function btn(text, cls, fn){
+  const b = document.createElement('button');
+  b.textContent = text; b.className = cls; b.onclick = fn; return b;
+}
+function render(items = contacts){
+  $('list').textContent = '';
+  items.forEach(c => {
+    const li = document.createElement('li'), d = document.createElement('div'), s = document.createElement('small');
+    d.textContent = c.name; s.textContent = c.num; d.append(s);
+    let armed = false;
+    const rm = btn('حذف', 'rm', () => {
+      if (!armed) { armed = true; rm.textContent = 'تأكيد؟'; return; }
+      contacts = contacts.filter(x => x !== c); store(); render();
+    });
+    li.append(d, btn('اتصال', 'go', () => call(c)), rm);
+    $('list').append(li);
+  });
+}
+$('save').onclick = () => {
+  const name = $('name').value.trim();
+  const num = $('num').value.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d+*#]/g, '');
+  if (!name || !num) return say('اكتب الاسم والرقم');
+  contacts.push({name, num}); store(); render();
+  $('name').value = $('num').value = ''; say('تم الحفظ');
+};
+
+// توحيد الحروف العربية علشان المطابقة تبقى أدق
+const norm = t => t.toLowerCase().replace(/[\u064B-\u0652ـ]/g,'').replace(/[أإآ]/g,'ا')
+  .replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim();
+
+function handle(heard){
+  const m = norm(heard).match(/^(?:اتصل|اتصلي|كلم|كلملي|رن|اطلب)(?: لي)?(?: علي)? (.+)$/);
+  if (!m) return say('سمعت: ' + heard + ' — قول "اتصل بـ" وبعدها الاسم');
+  const said = m[1];
+  const tries = [said];
+  if (said.startsWith('ب')) tries.push(said.slice(1).trim());   // "بأحمد" أو اسم زي "باسم"
+  let found = contacts.filter(c => tries.includes(norm(c.name)));
+  if (found.length === 1) return call(found[0]);
+  if (!found.length) found = contacts.filter(c => tries.some(t => t && norm(c.name).split(' ').includes(t)));
+  if (!found.length) return say('مفيش رقم باسم: ' + said);
+  render(found); say('اختار من القائمة واضغط اتصال');
+}
+
+window.onVoiceResult = t => { $('mic').classList.remove('on'); handle(t); };
+window.onVoiceError = t => { $('mic').classList.remove('on'); say(t); };
+
+$('mic').onclick = () => {
+  render(); $('mic').classList.add('on'); say('سامعك...');
+  if (native) return native.listen();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return onVoiceError('المتصفح ده مش بيدعم الأمر الصوتي');
+  const r = new SR(); r.lang = 'ar-EG';
+  r.onresult = e => onVoiceResult(e.results[0][0].transcript);
+  r.onerror = () => onVoiceError('مسمعتش كويس، جرب تاني');
+  r.onend = () => $('mic').classList.remove('on');
+  r.start();
+};
+render();
+</script>
+</body>
+</html>
