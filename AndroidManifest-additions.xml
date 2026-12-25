@@ -1,0 +1,9 @@
+<!-- ضيف السطور دي داخل <manifest> وقبل <application> -->
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+<uses-permission android:name="android.permission.CALL_PHONE" />
+<uses-feature android:name="android.hardware.telephony" android:required="false" />
+<queries>
+    <intent>
+        <action android:name="android.speech.RecognitionService" />
+    </intent>
+</queries>
